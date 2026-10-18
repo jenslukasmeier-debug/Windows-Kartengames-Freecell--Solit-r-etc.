@@ -9,7 +9,7 @@
 
 *Eine hochmoderne Desktop- und Web-Anwendung im nativen **Windows 11 Fluent Design (Mica/Acrylic)** mit maßgeschneiderten Vektor-Spielkarten, originalem Microsoft-Seed-Generator und intelligenter Zug-Analyse.*
 
-[![Live Spielen (GitHub Pages)](https://img.shields.io/badge/%F0%9F%8E%AE_Direkt_im_Browser_spielen-GitHub_Pages-0284c7?style=for-the-badge)](https://jenslukasmeier-debug.github.io/FreeCell/)
+[![Live Spielen (GitHub Pages)](https://img.shields.io/badge/%F0%9F%8E%AE_Direkt_im_Browser_spielen-GitHub_Pages-0284c7?style=for-the-badge)](https://jenslukasmeier-debug.github.io/Windows-Kartengames-Freecell--Solit-r-etc./)
 [![Windows 11 Desktop](https://img.shields.io/badge/Windows_11-Native_Desktop_App-0067C0?style=for-the-badge&logo=windows11&logoColor=white)](#-windows-11-desktop-installation-setupexe)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React 18](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)

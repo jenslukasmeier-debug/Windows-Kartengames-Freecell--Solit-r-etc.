@@ -39,6 +39,8 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
@@ -50,26 +52,32 @@ jobs:
         uses: actions/deploy-pages@v4
 
   # Job 2: Build Windows 11 Desktop Installer (.exe)
+  # Uses a clean path without trailing dots on Windows ("app") so Windows NTFS doesn't strip the trailing period in the repo name!
   build-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout Repository
+      - name: Checkout Repository into clean Windows folder
         uses: actions/checkout@v4
+        with:
+          path: app
 
       - name: Setup Node.js LTS
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
+          cache-dependency-path: app/package-lock.json
 
       - name: Install Dependencies
+        working-directory: app
         run: npm install
 
       - name: Build Windows Setup (.exe)
+        working-directory: app
         run: npm run installer
 
       - name: Upload Windows Setup Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Windows-11-Kartenspiel-Suite-Setup
-          path: release/*.exe
+          path: app/release/*.exe
