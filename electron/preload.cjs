@@ -9,3 +9,4 @@ contextBridge.exposeInMainWorld('win11Persist', {
     ipcRenderer.send('storage:save-key', { key, value });
   },
 });
+

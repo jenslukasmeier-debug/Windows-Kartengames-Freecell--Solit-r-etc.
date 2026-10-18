@@ -65,3 +65,4 @@ export function setPersistedItem(key: string, value: string): void {
     // ignore
   }
 }
+
