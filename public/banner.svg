@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="45%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="accentBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#ca8a04" />
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
+    <pattern id="gridPattern" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <!-- Background Card -->
+  <rect width="1200" height="380" rx="24" fill="url(#bgGrad)" />
+  <rect width="1200" height="380" rx="24" fill="url(#gridPattern)" />
+
+  <!-- Decorative Ambient Glows -->
+  <circle cx="950" cy="190" r="220" fill="#0284c7" opacity="0.18" filter="blur(40px)" />
+  <circle cx="200" cy="80" r="160" fill="#7c3aed" opacity="0.12" filter="blur(35px)" />
+
+  <!-- Left Content: Typography & Badges -->
+  <g transform="translate(64, 68)">
+    <!-- Windows 11 Pill Badge -->
+    <rect x="0" y="0" width="250" height="32" rx="16" fill="rgba(56, 189, 248, 0.14)" stroke="rgba(56, 189, 248, 0.4)" stroke-width="1.2" />
+    <text x="18" y="21" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="700" fill="#38bdf8" letter-spacing="0.5">
+      ♠ WINDOWS 11 FLUENT EDITION
+    </text>
+
+    <!-- Main Title -->
+    <text x="0" y="88" font-family="'Segoe UI', system-ui, sans-serif" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.5">
+      Windows 11 Kartenspiel-Suite
+    </text>
+
+    <!-- Subtitle -->
+    <text x="0" y="128" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="400" fill="#94a3b8">
+      FreeCell · Klondike Solitär · Spider Solitär (1, 2 &amp; 4 Farben)
+    </text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(0, 165)">
+      <rect x="0" y="0" width="185" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" />
+      <text x="92" y="23" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">
+        ✓ 100 % Vektor-Hofkarten
+      </text>
+
+      <rect x="198" y="0" width="205" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" />
+      <text x="300" y="23" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">
+        ✓ Original Microsoft-Seeds
+      </text>
+
+      <rect x="416" y="0" width="210" height="36" rx="10" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" />
+      <text x="521" y="23" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">
+        ✓ Auto-Save &amp; Kein-Duplikat
+      </text>
+    </g>
+
+    <!-- Tech Stack Footer -->
+    <text x="0" y="238" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#64748b" letter-spacing="0.8">
+      REACT 18  •  TYPESCRIPT  •  TAILWIND CSS  •  ELECTRON DESKTOP  •  VITE
+    </text>
+  </g>
+
+  <!-- Right Artwork: Fanned High-DPI Playing Cards -->
+  <!-- Card 1: Jack of Diamonds (Rotated Left) -->
+  <g transform="translate(825, 85) rotate(-16)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="140" height="196" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+    <rect x="12" y="12" width="116" height="172" rx="8" fill="#fff1f2" stroke="url(#goldGrad)" stroke-width="2" />
+    <text x="20" y="34" font-family="'Segoe UI', sans-serif" font-size="22" font-weight="800" fill="#e11d48">J</text>
+    <path d="M26 40 L33 49 L26 58 L19 49 Z" fill="#e11d48" />
+    <circle cx="70" cy="98" r="28" fill="#e11d48" opacity="0.12" />
+    <path d="M70 68 L92 98 L70 128 L48 98 Z" fill="#e11d48" />
+  </g>
+
+  <!-- Card 2: Queen of Hearts (Center) -->
+  <g transform="translate(905, 68) rotate(-2)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="145" height="204" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+    <rect x="12" y="12" width="121" height="180" rx="8" fill="#fff1f2" stroke="url(#goldGrad)" stroke-width="2.2" />
+    <text x="20" y="35" font-family="'Segoe UI', sans-serif" font-size="22" font-weight="800" fill="#e11d48">Q</text>
+    <!-- Crown Icon -->
+    <path d="M45 92 L53 70 L72.5 84 L92 70 L100 92 Z" fill="url(#goldGrad)" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" />
+    <!-- Heart Center -->
+    <path d="M72.5 138 L68 134 C52 119 42 110 42 98 C42 89 49 82 58 82 C63 82 68 84 72.5 89 C77 84 82 82 87 82 C96 82 103 89 103 98 C103 110 93 119 77 134 Z" fill="#e11d48" />
+  </g>
+
+  <!-- Card 3: King of Spades (Rotated Right) -->
+  <g transform="translate(990, 82) rotate(14)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="145" height="204" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+    <rect x="12" y="12" width="121" height="180" rx="8" fill="#f8fafc" stroke="url(#goldGrad)" stroke-width="2.2" />
+    <text x="20" y="35" font-family="'Segoe UI', sans-serif" font-size="22" font-weight="800" fill="#0f172a">K</text>
+    <!-- Royal Crown -->
+    <path d="M44 86 L48 64 L62 76 L72.5 58 L83 76 L97 64 L101 86 Z" fill="url(#goldGrad)" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" />
+    <!-- Spade Emblem -->
+    <path d="M72.5 88 C55 108 43 118 43 130 A14 14 0 0 0 66 140 C65 146 61 150 57 153 H88 C84 150 80 146 79 140 A14 14 0 0 0 102 130 C102 118 90 108 72.5 88 Z" fill="#0f172a" />
+  </g>
+</svg>

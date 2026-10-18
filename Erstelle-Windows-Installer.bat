@@ -8,3 +8,4 @@ call npm run installer
 echo.
 echo Fertig! Die Setup-Datei liegt im Ordner "release\".
 pause
+
