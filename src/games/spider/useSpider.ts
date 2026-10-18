@@ -12,6 +12,7 @@ import {
   getAllSpiderHints,
   validateSpiderMove,
 } from './engine';
+import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
 import {
   SpiderGameState,
   SpiderHint,
@@ -39,7 +40,7 @@ const SPIDER_SESSION_KEY = 'win11_spider_active_session_v1';
 
 export function loadSpiderStats(): SpiderStats {
   try {
-    const raw = localStorage.getItem(SPIDER_STATS_KEY);
+    const raw = getPersistedItem(SPIDER_STATS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SpiderStats>;
       const validSuit =
@@ -75,11 +76,7 @@ export function loadSpiderStats(): SpiderStats {
 }
 
 function saveSpiderStats(stats: SpiderStats): void {
-  try {
-    localStorage.setItem(SPIDER_STATS_KEY, JSON.stringify(stats));
-  } catch {
-    // ignore storage errors
-  }
+  setPersistedItem(SPIDER_STATS_KEY, JSON.stringify(stats));
 }
 
 function loadSavedSpiderSession(
@@ -87,7 +84,7 @@ function loadSavedSpiderSession(
   fallbackSuitCount: SpiderSuitCount
 ): PersistedSpiderSession {
   try {
-    const raw = localStorage.getItem(SPIDER_SESSION_KEY);
+    const raw = getPersistedItem(SPIDER_SESSION_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PersistedSpiderSession;
       if (
@@ -167,15 +164,11 @@ export function useSpider() {
 
   // Persist active Spider session & lastGameNumber
   useEffect(() => {
-    try {
-      const session: PersistedSpiderSession = {
-        gameState,
-        elapsedSeconds,
-      };
-      localStorage.setItem(SPIDER_SESSION_KEY, JSON.stringify(session));
-    } catch {
-      // ignore
-    }
+    const session: PersistedSpiderSession = {
+      gameState,
+      elapsedSeconds,
+    };
+    setPersistedItem(SPIDER_SESSION_KEY, JSON.stringify(session));
 
     setStats((prev) => {
       if (

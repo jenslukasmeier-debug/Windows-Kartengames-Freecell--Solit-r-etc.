@@ -14,6 +14,7 @@ import {
   isTriviallyAutoCompletable,
   validateMove,
 } from './engine';
+import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
 import { CardLocation, FreeCellGameState, HintSuggestion } from './types';
 
 export interface FreeCellStats {
@@ -31,11 +32,14 @@ interface PersistedSession {
 }
 
 const STATS_STORAGE_KEY = 'win11_freecell_stats_v2';
+const LEGACY_STATS_KEY_V1 = 'win11_freecell_stats_v1';
 const SESSION_STORAGE_KEY = 'win11_freecell_active_session_v1';
 
 function loadStats(): FreeCellStats {
   try {
-    const raw = localStorage.getItem(STATS_STORAGE_KEY);
+    const raw =
+      getPersistedItem(STATS_STORAGE_KEY) ??
+      getPersistedItem(LEGACY_STATS_KEY_V1);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<FreeCellStats>;
       return {
@@ -63,16 +67,12 @@ function loadStats(): FreeCellStats {
 }
 
 function saveStatsToStorage(stats: FreeCellStats): void {
-  try {
-    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
-  } catch {
-    // ignore storage errors
-  }
+  setPersistedItem(STATS_STORAGE_KEY, JSON.stringify(stats));
 }
 
 function loadSavedSession(fallbackSeed: number): PersistedSession {
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = getPersistedItem(SESSION_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PersistedSession;
       if (
@@ -145,15 +145,11 @@ export function useFreeCell() {
 
   // Persist current active game session & lastGameNumber automatically
   useEffect(() => {
-    try {
-      const session: PersistedSession = {
-        gameState,
-        elapsedSeconds,
-      };
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      // ignore storage errors
-    }
+    const session: PersistedSession = {
+      gameState,
+      elapsedSeconds,
+    };
+    setPersistedItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 
     setStats((prev) => {
       if (prev.lastGameNumber === gameState.gameNumber) return prev;

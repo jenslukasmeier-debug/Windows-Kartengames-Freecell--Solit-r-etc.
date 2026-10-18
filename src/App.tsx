@@ -9,17 +9,14 @@ import { useKlondike } from './games/klondike/useKlondike';
 import { SpiderBoard } from './games/spider/components/SpiderBoard';
 import { useSpider } from './games/spider/useSpider';
 import { ScreenView } from './types/platform';
+import { getPersistedItem, setPersistedItem } from './utils/persistentStorage';
 
 const THEME_STORAGE_KEY = 'win11_freecell_dark_mode_v1';
 
 function loadInitialDarkMode(): boolean {
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved !== null) {
-      return saved === 'true';
-    }
-  } catch {
-    // ignore storage errors
+  const saved = getPersistedItem(THEME_STORAGE_KEY);
+  if (saved !== null) {
+    return saved === 'true';
   }
   // Default to Light Mode (Heller Modus)
   return false;
@@ -41,11 +38,7 @@ export const App: React.FC = () => {
     } else {
       root.classList.remove('dark');
     }
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, String(darkMode));
-    } catch {
-      // ignore
-    }
+    setPersistedItem(THEME_STORAGE_KEY, String(darkMode));
   }, [darkMode]);
 
   // Global Keyboard Shortcuts (Ctrl+Z = Undo, H = Hint, R = Restart)

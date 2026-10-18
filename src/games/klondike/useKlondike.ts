@@ -14,6 +14,7 @@ import {
   isKlondikeAutoCompletable,
   validateKlondikeMove,
 } from './engine';
+import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
 import {
   KlondikeDrawMode,
   KlondikeGameState,
@@ -41,7 +42,7 @@ const KLONDIKE_SESSION_KEY = 'win11_klondike_active_session_v1';
 
 export function loadKlondikeStats(): KlondikeStats {
   try {
-    const raw = localStorage.getItem(KLONDIKE_STATS_KEY);
+    const raw = getPersistedItem(KLONDIKE_STATS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<KlondikeStats>;
       return {
@@ -71,11 +72,7 @@ export function loadKlondikeStats(): KlondikeStats {
 }
 
 function saveKlondikeStats(stats: KlondikeStats): void {
-  try {
-    localStorage.setItem(KLONDIKE_STATS_KEY, JSON.stringify(stats));
-  } catch {
-    // ignore storage errors
-  }
+  setPersistedItem(KLONDIKE_STATS_KEY, JSON.stringify(stats));
 }
 
 function loadSavedKlondikeSession(
@@ -83,7 +80,7 @@ function loadSavedKlondikeSession(
   fallbackDrawMode: KlondikeDrawMode
 ): PersistedKlondikeSession {
   try {
-    const raw = localStorage.getItem(KLONDIKE_SESSION_KEY);
+    const raw = getPersistedItem(KLONDIKE_SESSION_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PersistedKlondikeSession;
       if (
@@ -162,15 +159,11 @@ export function useKlondike() {
 
   // Persist active Klondike session & lastGameNumber
   useEffect(() => {
-    try {
-      const session: PersistedKlondikeSession = {
-        gameState,
-        elapsedSeconds,
-      };
-      localStorage.setItem(KLONDIKE_SESSION_KEY, JSON.stringify(session));
-    } catch {
-      // ignore
-    }
+    const session: PersistedKlondikeSession = {
+      gameState,
+      elapsedSeconds,
+    };
+    setPersistedItem(KLONDIKE_SESSION_KEY, JSON.stringify(session));
 
     setStats((prev) => {
       if (

@@ -1,5 +1,76 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
+
+// Lock a permanent, unchanging userData path so package.json or version updates NEVER reset localStorage!
+const PERMANENT_APP_DATA_DIR = path.join(
+  app.getPath('appData'),
+  'Win11-Kartenspiel-Suite-SaveData'
+);
+const LEGACY_DIRS = [
+  path.join(app.getPath('appData'), 'win11-classics-freecell'),
+  path.join(app.getPath('appData'), 'win11-solitaire-suite'),
+];
+
+// Ensure permanent directory exists and migrate Chromium Local Storage if permanent dir is fresh
+try {
+  if (!fs.existsSync(PERMANENT_APP_DATA_DIR)) {
+    fs.mkdirSync(PERMANENT_APP_DATA_DIR, { recursive: true });
+  }
+
+  const targetLocalStorage = path.join(PERMANENT_APP_DATA_DIR, 'Local Storage');
+  if (!fs.existsSync(targetLocalStorage)) {
+    for (const legacyDir of LEGACY_DIRS) {
+      const legacyLS = path.join(legacyDir, 'Local Storage');
+      if (fs.existsSync(legacyLS)) {
+        fs.cpSync(legacyLS, targetLocalStorage, { recursive: true });
+        break;
+      }
+    }
+  }
+} catch (err) {
+  console.error('Migration check error:', err);
+}
+
+app.setPath('userData', PERMANENT_APP_DATA_DIR);
+
+// Dedicated, human-readable JSON save file on disk that survives ANY cache/storage reset
+const SAVE_FILE_PATH = path.join(PERMANENT_APP_DATA_DIR, 'spielstand-datenbank.json');
+
+function readSaveDatabase() {
+  try {
+    if (fs.existsSync(SAVE_FILE_PATH)) {
+      const raw = fs.readFileSync(SAVE_FILE_PATH, 'utf-8');
+      return JSON.parse(raw);
+    }
+  } catch (err) {
+    console.error('Failed to read save file:', err);
+  }
+  return {};
+}
+
+function writeSaveDatabase(data) {
+  try {
+    fs.mkdirSync(path.dirname(SAVE_FILE_PATH), { recursive: true });
+    fs.writeFileSync(SAVE_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to write save file:', err);
+  }
+}
+
+let cachedDatabase = readSaveDatabase();
+
+ipcMain.on('storage:load-sync', (event) => {
+  cachedDatabase = readSaveDatabase();
+  event.returnValue = cachedDatabase;
+});
+
+ipcMain.on('storage:save-key', (_event, { key, value }) => {
+  if (typeof key === 'string') {
+    cachedDatabase[key] = value;
+    writeSaveDatabase(cachedDatabase);
+  }
+});
 
 function createWindow() {
   const isDevServer =
@@ -18,6 +89,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      preload: path.join(__dirname, 'preload.cjs'),
     },
   });
 
@@ -47,4 +119,3 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
-
