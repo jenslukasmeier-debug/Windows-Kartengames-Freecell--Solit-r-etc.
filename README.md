@@ -113,3 +113,4 @@ Die fertige Installationsdatei liegt anschließend unter `release/Windows 11 Kar
 <div align="center">
   <sub>Entwickelt mit ❤️ für Windows 11 · TypeScript · React · Tailwind CSS</sub>
 </div>
+
