@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   # Job 1: Build and deploy interactive web version to GitHub Pages
+  # Hinweis: Auf einem kostenlosen GitHub-Account muss das Repository auf "Public" stehen,
+  # damit GitHub Pages aktiviert werden kann.
   deploy-pages:
     environment:
       name: github-pages
@@ -52,32 +54,36 @@ jobs:
         uses: actions/deploy-pages@v4
 
   # Job 2: Build Windows 11 Desktop Installer (.exe)
-  # Uses a clean path without trailing dots on Windows ("app") so Windows NTFS doesn't strip the trailing period in the repo name!
+  # Clones directly into C:\build so a trailing dot in the repository name (e.g. "...etc.")
+  # never triggers the Windows NTFS trailing-period bug in D:\a\<repo>\<repo>!
   build-windows:
     runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
-      - name: Checkout Repository into clean Windows folder
-        uses: actions/checkout@v4
-        with:
-          path: app
-
       - name: Setup Node.js LTS
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
-          cache-dependency-path: app/package-lock.json
+
+      - name: Clone Repository into clean Windows path (C:\build)
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\build") { Remove-Item "C:\build" -Recurse -Force }
+          git clone "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" C:\build
+          Set-Location C:\build
+          git checkout "${{ github.sha }}"
 
       - name: Install Dependencies
-        working-directory: app
+        working-directory: C:\build
         run: npm install
 
       - name: Build Windows Setup (.exe)
-        working-directory: app
+        working-directory: C:\build
         run: npm run installer
 
       - name: Upload Windows Setup Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Windows-11-Kartenspiel-Suite-Setup
-          path: app/release/*.exe
+          path: C:\build\release\*.exe
