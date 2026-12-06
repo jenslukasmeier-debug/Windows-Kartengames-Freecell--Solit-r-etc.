@@ -9,10 +9,15 @@ import {
   dealSpiderStockRow,
   executeSpiderMove,
   findBestSpiderQuickMove,
-  getAllSpiderHints,
   validateSpiderMove,
 } from './engine';
 import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
+import { analyzeSpiderAsync } from '../../solvers/solverClient';
+import {
+  getNextHintPenalty,
+  MAX_HINTS_PER_GAME,
+  SolvabilityReport,
+} from '../../solvers/types';
 import {
   SpiderGameState,
   SpiderHint,
@@ -33,10 +38,19 @@ export interface SpiderStats {
 interface PersistedSpiderSession {
   gameState: SpiderGameState;
   elapsedSeconds: number;
+  hintsUsed?: number;
+  hintPenaltyMoves?: number;
 }
 
 const SPIDER_STATS_KEY = 'win11_spider_stats_v1';
 const SPIDER_SESSION_KEY = 'win11_spider_active_session_v1';
+
+function getSpiderBoardSignature(state: SpiderGameState): string {
+  const t = state.tableaus
+    .map((col) => `${col.faceDown.length}:${col.faceUp.map((c) => c.id).join('.')}`)
+    .join('|');
+  return `${state.gameNumber}#${state.suitCount}#${state.completedSuits.length}#${state.stock.length}#${t}`;
+}
 
 export function loadSpiderStats(): SpiderStats {
   try {
@@ -107,12 +121,20 @@ function loadSavedSpiderSession(
               parsed.gameState.suitCount || fallbackSuitCount
             ),
             elapsedSeconds: 0,
+            hintsUsed: 0,
+            hintPenaltyMoves: 0,
           };
         }
         return {
           gameState: parsed.gameState,
           elapsedSeconds:
             typeof parsed.elapsedSeconds === 'number' ? parsed.elapsedSeconds : 0,
+          hintsUsed:
+            typeof parsed.hintsUsed === 'number' ? parsed.hintsUsed : 0,
+          hintPenaltyMoves:
+            typeof parsed.hintPenaltyMoves === 'number'
+              ? parsed.hintPenaltyMoves
+              : 0,
         };
       }
     }
@@ -123,6 +145,8 @@ function loadSavedSpiderSession(
   return {
     gameState: createInitialSpiderState(fallbackSeed, fallbackSuitCount),
     elapsedSeconds: 0,
+    hintsUsed: 0,
+    hintPenaltyMoves: 0,
   };
 }
 
@@ -142,7 +166,19 @@ export function useSpider() {
   const [selectedLocation, setSelectedLocation] =
     useState<SpiderLocation | null>(null);
   const [activeHint, setActiveHint] = useState<SpiderHint | null>(null);
-  const [hintIndex, setHintIndex] = useState<number>(0);
+  const [hintsUsed, setHintsUsed] = useState<number>(
+    () => initialSessionRef.current!.hintsUsed ?? 0
+  );
+  const [hintPenaltyMoves, setHintPenaltyMoves] = useState<number>(
+    () => initialSessionRef.current!.hintPenaltyMoves ?? 0
+  );
+  const [hintNoticeMessage, setHintNoticeMessage] = useState<string | null>(null);
+  const [isAnalyzingHint, setIsAnalyzingHint] = useState<boolean>(false);
+  const [solvabilityReport, setSolvabilityReport] =
+    useState<SolvabilityReport | null>(null);
+  const [isCheckingSolvability, setIsCheckingSolvability] =
+    useState<boolean>(false);
+
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(
     () => initialSessionRef.current!.elapsedSeconds
   );
@@ -152,7 +188,17 @@ export function useSpider() {
 
   const hintTimeoutRef = useRef<number | null>(null);
   const warningTimeoutRef = useRef<number | null>(null);
+  const noticeTimeoutRef = useRef<number | null>(null);
   const hasRecordedWinRef = useRef<boolean>(gameState.isWon);
+  const solverGenerationRef = useRef<number>(0);
+  const paidHintCacheRef = useRef<{
+    signature: string;
+    hint: SpiderHint;
+  } | null>(null);
+
+  const totalMoveCount = gameState.moveCount + hintPenaltyMoves;
+  const hintsRemaining = Math.max(0, MAX_HINTS_PER_GAME - hintsUsed);
+  const nextHintPenalty = getNextHintPenalty(hintsUsed);
 
   const clearHint = useCallback(() => {
     if (hintTimeoutRef.current) {
@@ -162,11 +208,32 @@ export function useSpider() {
     setActiveHint(null);
   }, []);
 
-  // Persist active Spider session & lastGameNumber
+  const clearTransientFeedback = useCallback(() => {
+    solverGenerationRef.current++;
+    clearHint();
+    setIsAnalyzingHint(false);
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(null);
+    setHintNoticeMessage(null);
+  }, [clearHint]);
+
+  const showTemporaryNotice = useCallback((msg: string) => {
+    if (noticeTimeoutRef.current) {
+      window.clearTimeout(noticeTimeoutRef.current);
+    }
+    setHintNoticeMessage(msg);
+    noticeTimeoutRef.current = window.setTimeout(() => {
+      setHintNoticeMessage(null);
+    }, 3800);
+  }, []);
+
+  // Persist active Spider session, hint economy & lastGameNumber
   useEffect(() => {
     const session: PersistedSpiderSession = {
       gameState,
       elapsedSeconds,
+      hintsUsed,
+      hintPenaltyMoves,
     };
     setPersistedItem(SPIDER_SESSION_KEY, JSON.stringify(session));
 
@@ -185,7 +252,7 @@ export function useSpider() {
       saveSpiderStats(updated);
       return updated;
     });
-  }, [gameState, elapsedSeconds]);
+  }, [gameState, elapsedSeconds, hintsUsed, hintPenaltyMoves]);
 
   // Game Timer
   useEffect(() => {
@@ -199,10 +266,11 @@ export function useSpider() {
     return () => window.clearInterval(interval);
   }, [gameState.moveCount, gameState.isWon]);
 
-  // Persist solved game numbers on win
+  // Persist solved game numbers on win using totalMoveCount
   useEffect(() => {
     if (gameState.isWon && !hasRecordedWinRef.current) {
       hasRecordedWinRef.current = true;
+      setSolvabilityReport(null);
       setStats((prev) => {
         const solvedSet = new Set(prev.solvedGameNumbers);
         solvedSet.add(gameState.gameNumber);
@@ -214,8 +282,8 @@ export function useSpider() {
           currentStreak: prev.currentStreak + 1,
           bestMoveCount:
             prev.bestMoveCount === null
-              ? gameState.moveCount
-              : Math.min(prev.bestMoveCount, gameState.moveCount),
+              ? totalMoveCount
+              : Math.min(prev.bestMoveCount, totalMoveCount),
           solvedGameNumbers,
           lastGameNumber: gameState.gameNumber,
           preferredSuitCount: gameState.suitCount,
@@ -226,7 +294,7 @@ export function useSpider() {
     }
   }, [
     gameState.isWon,
-    gameState.moveCount,
+    totalMoveCount,
     gameState.gameNumber,
     gameState.suitCount,
   ]);
@@ -236,15 +304,17 @@ export function useSpider() {
       gameNumber: number,
       suitCount: SpiderSuitCount = gameState.suitCount
     ) => {
-      clearHint();
+      clearTransientFeedback();
+      paidHintCacheRef.current = null;
       setSelectedLocation(null);
       setStockWarningMessage(null);
       setElapsedSeconds(0);
-      setHintIndex(0);
+      setHintsUsed(0);
+      setHintPenaltyMoves(0);
       hasRecordedWinRef.current = false;
       setGameState(createInitialSpiderState(gameNumber, suitCount));
     },
-    [clearHint, gameState.suitCount]
+    [clearTransientFeedback, gameState.suitCount]
   );
 
   const startNewRandomGame = useCallback(() => {
@@ -288,7 +358,7 @@ export function useSpider() {
   );
 
   const handleDealStockRow = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
 
     const check = canDealSpiderStockRow(gameState);
@@ -306,12 +376,14 @@ export function useSpider() {
     }
 
     setStockWarningMessage(null);
-    setHintIndex(0);
     setGameState((prev) => dealSpiderStockRow(prev));
-  }, [gameState, clearHint]);
+  }, [gameState, clearTransientFeedback]);
 
+  /**
+   * Undoes the last move (hints used & hint penalty moves are NOT refunded!)
+   */
   const undoMove = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
     setStockWarningMessage(null);
 
@@ -331,21 +403,20 @@ export function useSpider() {
         isWon: false,
       };
     });
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
   const attemptMove = useCallback(
     (from: SpiderLocation, to: SpiderLocation): boolean => {
       const validMove = validateSpiderMove(gameState, from, to);
       if (!validMove) return false;
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
       setStockWarningMessage(null);
-      setHintIndex(0);
       setGameState((prev) => executeSpiderMove(prev, validMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
   const attemptQuickMove = useCallback(
@@ -353,29 +424,94 @@ export function useSpider() {
       const bestMove = findBestSpiderQuickMove(gameState, from);
       if (!bestMove) return false;
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
       setStockWarningMessage(null);
-      setHintIndex(0);
       setGameState((prev) => executeSpiderMove(prev, bestMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
-  const requestHint = useCallback(() => {
+  /**
+   * Fair Multi-Step Hint via Web Worker Solver (max 5 hints, progressive +2/+4/+6/+8/+10 penalty)
+   */
+  const requestHint = useCallback(async () => {
+    if (gameState.isWon || isAnalyzingHint) return;
+
+    const sig = getSpiderBoardSignature(gameState);
+    if (paidHintCacheRef.current && paidHintCacheRef.current.signature === sig) {
+      clearHint();
+      setActiveHint(paidHintCacheRef.current.hint);
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 5000);
+      return;
+    }
+
+    if (hintsUsed >= MAX_HINTS_PER_GAME) {
+      showTemporaryNotice(
+        `Hinweis-Limit erreicht: Alle ${MAX_HINTS_PER_GAME} Hinweise für dieses Spiel wurden bereits genutzt.`
+      );
+      return;
+    }
+
     clearHint();
-    const allHints = getAllSpiderHints(gameState);
-    if (allHints.length === 0) return;
+    setHintNoticeMessage(null);
+    setStockWarningMessage(null);
+    setIsAnalyzingHint(true);
+    const generation = ++solverGenerationRef.current;
 
-    const chosen = allHints[hintIndex % allHints.length];
-    setHintIndex((prev) => (prev + 1) % allHints.length);
-    setActiveHint(chosen);
+    const result = await analyzeSpiderAsync(gameState, 'hint');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
 
-    hintTimeoutRef.current = window.setTimeout(() => {
-      setActiveHint(null);
-    }, 3800);
-  }, [gameState, hintIndex, clearHint]);
+    setIsAnalyzingHint(false);
+
+    if (result.bestHint) {
+      const penalty = getNextHintPenalty(hintsUsed);
+      setHintsUsed((prev) => prev + 1);
+      setHintPenaltyMoves((prev) => prev + penalty);
+
+      const enrichedHint: SpiderHint = {
+        ...result.bestHint,
+        reasonDe: `${result.bestHint.reasonDe} (+${penalty} Strafzüge)`,
+      };
+      paidHintCacheRef.current = { signature: sig, hint: enrichedHint };
+      setActiveHint(enrichedHint);
+
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 6000);
+    } else {
+      setSolvabilityReport(result.report);
+    }
+  }, [gameState, isAnalyzingHint, hintsUsed, clearHint, showTemporaryNotice]);
+
+  /**
+   * On-Demand Solvability / Deadlock Check (Fair, no hint cost, no move spoilers)
+   */
+  const checkSolvability = useCallback(async () => {
+    if (gameState.isWon || isCheckingSolvability) return;
+
+    setHintNoticeMessage(null);
+    setStockWarningMessage(null);
+    setIsCheckingSolvability(true);
+    const generation = ++solverGenerationRef.current;
+
+    const result = await analyzeSpiderAsync(gameState, 'check');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
+
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(result.report);
+  }, [gameState, isCheckingSolvability]);
+
+  const dismissSolvabilityReport = useCallback(() => {
+    setSolvabilityReport(null);
+  }, []);
 
   const isCurrentGameAlreadySolved = stats.solvedGameNumbers.includes(
     gameState.gameNumber
@@ -383,6 +519,16 @@ export function useSpider() {
 
   return {
     gameState,
+    totalMoveCount,
+    hintsUsed,
+    hintsRemaining,
+    maxHints: MAX_HINTS_PER_GAME,
+    hintPenaltyMoves,
+    nextHintPenalty,
+    hintNoticeMessage,
+    isAnalyzingHint,
+    solvabilityReport,
+    isCheckingSolvability,
     selectedLocation,
     setSelectedLocation,
     activeHint,
@@ -400,6 +546,7 @@ export function useSpider() {
     attemptMove,
     attemptQuickMove,
     requestHint,
+    checkSolvability,
+    dismissSolvabilityReport,
   };
 }
-

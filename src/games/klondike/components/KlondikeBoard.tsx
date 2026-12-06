@@ -7,6 +7,8 @@ import {
   Shuffle,
 } from 'lucide-react';
 import { CardBackView, CardView, SuitSvgIcon } from '../../freecell/components/CardView';
+import { SolvabilityBanner } from '../../../components/SolvabilityBanner';
+import { SolvabilityReport } from '../../../solvers/types';
 import { getFoundationIndexForSuit } from '../../freecell/deck';
 import { Card, SUIT_METADATA, SUITS_ORDER } from '../../freecell/types';
 import { getKlondikeMovableCards, validateKlondikeMove } from '../engine';
@@ -18,14 +20,21 @@ import {
 
 interface KlondikeBoardProps {
   gameState: KlondikeGameState;
+  totalMoveCount: number;
+  hintsUsed: number;
+  hintPenaltyMoves: number;
+  solvabilityReport: SolvabilityReport | null;
+  hintNoticeMessage: string | null;
   selectedLocation: KlondikeLocation | null;
   activeHint: KlondikeHint | null;
   onSelectLocation: (loc: KlondikeLocation | null) => void;
   onStockClick: () => void;
   onAttemptMove: (from: KlondikeLocation, to: KlondikeLocation) => boolean;
   onQuickMove: (from: KlondikeLocation) => boolean;
+  onUndo: () => void;
   onRestart: () => void;
   onNewGame: () => void;
+  onDismissSolvabilityReport: () => void;
 }
 
 interface KlondikeDragState {
@@ -40,14 +49,21 @@ interface KlondikeDragState {
 
 export const KlondikeBoard: React.FC<KlondikeBoardProps> = ({
   gameState,
+  totalMoveCount,
+  hintsUsed,
+  hintPenaltyMoves,
+  solvabilityReport,
+  hintNoticeMessage,
   selectedLocation,
   activeHint,
   onSelectLocation,
   onStockClick,
   onAttemptMove,
   onQuickMove,
+  onUndo,
   onRestart,
   onNewGame,
+  onDismissSolvabilityReport,
 }) => {
   const [dragState, setDragState] = useState<KlondikeDragState | null>(null);
   const [hoveredDropTarget, setHoveredDropTarget] =
@@ -451,6 +467,26 @@ export const KlondikeBoard: React.FC<KlondikeBoardProps> = ({
           </div>
         </div>
 
+        {/* Mobile Hint Banner */}
+        {activeHint && (
+          <div className="lg:hidden rounded-xl bg-amber-500/15 border border-amber-500/35 px-4 py-2.5 flex items-center gap-2 text-amber-900 dark:text-amber-200">
+            <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="text-xs font-medium">{activeHint.reasonDe}</span>
+          </div>
+        )}
+
+        {/* On-Demand Solvability / Deadlock / Hint-Limit Feedback Banner */}
+        {!gameState.isWon && (
+          <SolvabilityBanner
+            report={solvabilityReport}
+            noticeMessage={hintNoticeMessage}
+            canUndo={gameState.history.length > 0}
+            onUndo={onUndo}
+            onRestart={onRestart}
+            onDismiss={onDismissSolvabilityReport}
+          />
+        )}
+
         {/* 7 Klondike Tableau Columns */}
         <div className="grid grid-cols-7 gap-2.5 sm:gap-4 pt-1 pb-24">
           {gameState.tableaus.map((column, colIdx) => {
@@ -622,14 +658,32 @@ export const KlondikeBoard: React.FC<KlondikeBoardProps> = ({
               Du hast Klondike Deal <strong>#{gameState.gameNumber}</strong> erfolgreich gelöst!
             </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
+            <div className="mt-5 grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  Benötigte Züge
+                  Gesamtzüge
                 </span>
                 <span className="text-lg font-mono font-bold text-slate-900 dark:text-white">
-                  {gameState.moveCount}
+                  {totalMoveCount}
                 </span>
+                {hintPenaltyMoves > 0 && (
+                  <span className="block text-[10px] text-amber-600 dark:text-amber-400">
+                    inkl. +{hintPenaltyMoves} Strafe
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Hinweise
+                </span>
+                <span className="text-lg font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {hintsUsed}
+                </span>
+                {hintsUsed === 0 && (
+                  <span className="block text-[10px] text-emerald-600 dark:text-emerald-400">
+                    Ohne Hilfe ★
+                  </span>
+                )}
               </div>
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">

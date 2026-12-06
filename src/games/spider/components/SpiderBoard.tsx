@@ -12,6 +12,8 @@ import {
   CardView,
   SuitSvgIcon,
 } from '../../freecell/components/CardView';
+import { SolvabilityBanner } from '../../../components/SolvabilityBanner';
+import { SolvabilityReport } from '../../../solvers/types';
 import { Card } from '../../freecell/types';
 import { getSpiderMovableCards, validateSpiderMove } from '../engine';
 import {
@@ -22,6 +24,11 @@ import {
 
 interface SpiderBoardProps {
   gameState: SpiderGameState;
+  totalMoveCount: number;
+  hintsUsed: number;
+  hintPenaltyMoves: number;
+  solvabilityReport: SolvabilityReport | null;
+  hintNoticeMessage: string | null;
   selectedLocation: SpiderLocation | null;
   activeHint: SpiderHint | null;
   stockWarningMessage: string | null;
@@ -29,8 +36,10 @@ interface SpiderBoardProps {
   onDealStockRow: () => void;
   onAttemptMove: (from: SpiderLocation, to: SpiderLocation) => boolean;
   onQuickMove: (from: SpiderLocation) => boolean;
+  onUndo: () => void;
   onRestart: () => void;
   onNewGame: () => void;
+  onDismissSolvabilityReport: () => void;
 }
 
 interface SpiderDragState {
@@ -45,6 +54,11 @@ interface SpiderDragState {
 
 export const SpiderBoard: React.FC<SpiderBoardProps> = ({
   gameState,
+  totalMoveCount,
+  hintsUsed,
+  hintPenaltyMoves,
+  solvabilityReport,
+  hintNoticeMessage,
   selectedLocation,
   activeHint,
   stockWarningMessage,
@@ -52,8 +66,10 @@ export const SpiderBoard: React.FC<SpiderBoardProps> = ({
   onDealStockRow,
   onAttemptMove,
   onQuickMove,
+  onUndo,
   onRestart,
   onNewGame,
+  onDismissSolvabilityReport,
 }) => {
   const [dragState, setDragState] = useState<SpiderDragState | null>(null);
   const [hoveredDropCol, setHoveredDropCol] = useState<number | null>(null);
@@ -356,6 +372,18 @@ export const SpiderBoard: React.FC<SpiderBoardProps> = ({
           </div>
         </div>
 
+        {/* On-Demand Solvability / Deadlock / Hint-Limit Feedback Banner */}
+        {!gameState.isWon && (
+          <SolvabilityBanner
+            report={solvabilityReport}
+            noticeMessage={hintNoticeMessage}
+            canUndo={gameState.history.length > 0}
+            onUndo={onUndo}
+            onRestart={onRestart}
+            onDismiss={onDismissSolvabilityReport}
+          />
+        )}
+
         {/* 10 Spider Tableau Columns */}
         <div className="grid grid-cols-10 gap-1.5 sm:gap-2.5 md:gap-3 pt-1 pb-24">
           {gameState.tableaus.map((column, colIdx) => {
@@ -551,14 +579,32 @@ export const SpiderBoard: React.FC<SpiderBoardProps> = ({
               {gameState.suitCount === 1 ? 'Farbe' : 'Farben'}) erfolgreich gelöst!
             </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
+            <div className="mt-5 grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  Benötigte Züge
+                  Gesamtzüge
                 </span>
                 <span className="text-lg font-mono font-bold text-slate-900 dark:text-white">
-                  {gameState.moveCount}
+                  {totalMoveCount}
                 </span>
+                {hintPenaltyMoves > 0 && (
+                  <span className="block text-[10px] text-amber-600 dark:text-amber-400">
+                    inkl. +{hintPenaltyMoves} Strafe
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Hinweise
+                </span>
+                <span className="text-lg font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {hintsUsed}
+                </span>
+                {hintsUsed === 0 && (
+                  <span className="block text-[10px] text-emerald-600 dark:text-emerald-400">
+                    Ohne Hilfe ★
+                  </span>
+                )}
               </div>
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">

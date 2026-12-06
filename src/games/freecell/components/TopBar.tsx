@@ -5,9 +5,11 @@ import {
   Home,
   Layers,
   Lightbulb,
+  Loader2,
   Moon,
   Play,
   RotateCcw,
+  ShieldCheck,
   Shuffle,
   Sparkles,
   Sun,
@@ -28,6 +30,14 @@ interface TopBarProps {
   accentSymbol?: string;
   gameNumber: number;
   moveCount: number;
+  rawMoveCount: number;
+  hintPenaltyMoves: number;
+  hintsUsed: number;
+  hintsRemaining: number;
+  maxHints: number;
+  nextHintPenalty: number;
+  isAnalyzingHint: boolean;
+  isCheckingSolvability: boolean;
   elapsedSeconds: number;
   canUndo: boolean;
   canAutoComplete?: boolean;
@@ -42,6 +52,7 @@ interface TopBarProps {
   onNavigateHome: () => void;
   onUndo: () => void;
   onHint: () => void;
+  onCheckSolvability: () => void;
   onRestart: () => void;
   onNewRandomGame: () => void;
   onNextSequentialGame: () => void;
@@ -63,6 +74,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   accentSymbol = '♠',
   gameNumber,
   moveCount,
+  rawMoveCount,
+  hintPenaltyMoves,
+  hintsUsed,
+  hintsRemaining,
+  maxHints,
+  nextHintPenalty,
+  isAnalyzingHint,
+  isCheckingSolvability,
   elapsedSeconds,
   canUndo,
   canAutoComplete = false,
@@ -77,6 +96,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNavigateHome,
   onUndo,
   onHint,
+  onCheckSolvability,
   onRestart,
   onNewRandomGame,
   onNextSequentialGame,
@@ -108,17 +128,22 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isPreviewAlreadySolved =
     !Number.isNaN(parsedPreview) && stats.solvedGameNumbers.includes(parsedPreview);
 
+  const hintTooltip =
+    hintsRemaining > 0
+      ? `Mehrzügigen Hinweis anfordern (Taste H) · Noch ${hintsRemaining} von ${maxHints} verfügbar · Nächster Hinweis kostet +${nextHintPenalty} Strafzüge (bleibt auch bei Rückgängig bestehen)`
+      : `Alle ${maxHints} Hinweise für dieses Spiel wurden bereits verbraucht`;
+
   return (
     <>
       <header className="w-full px-4 py-2.5 border-b border-slate-300/70 dark:border-white/10 bg-white/75 dark:bg-[#20242a]/80 backdrop-blur-xl z-40 transition-colors">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
           {/* Left: Home Button, App Branding & Game Seed Selector */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={onNavigateHome}
               title="Zurück zum Startbildschirm (Spielauswahl)"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white border border-slate-300/80 dark:border-white/10 shadow-sm transition"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white border border-slate-300/80 dark:border-white/10 shadow-sm transition"
             >
               <Home className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
               <span>Startmenü</span>
@@ -126,17 +151,15 @@ export const TopBar: React.FC<TopBarProps> = ({
 
             <div className="h-6 w-px bg-slate-300/80 dark:bg-white/10 hidden sm:block" />
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center text-white shadow-sm">
                 <span className="text-base font-bold leading-none">{accentSymbol}</span>
               </div>
-              <div className="hidden sm:block">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-                    {gameTitle}
-                  </h1>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="hidden lg:block">
+                <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                  {gameTitle}
+                </h1>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
                   {gameSubtitle}
                 </p>
               </div>
@@ -147,17 +170,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={handleOpenSeedModal}
               title="Spielnummer (Game-ID) auswählen & gelöste Spiele ansehen"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200/80 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-white/10 transition"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200/80 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-white/10 transition"
             >
               <Hash className="w-3.5 h-3.5 text-sky-500" />
-              <span>Spiel #{gameNumber}</span>
+              <span>#{gameNumber}</span>
               {isCurrentGameAlreadySolved && (
                 <span
                   title="Dieses Spiel hast du bereits gelöst!"
-                  className="ml-1 inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Gelöst</span>
                 </span>
               )}
             </button>
@@ -201,13 +223,27 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
 
-          {/* Center: Live Telemetry (Moves, Timer, Solved Games Count) */}
-          <div className="flex items-center gap-2 sm:gap-4 px-3.5 py-1.5 rounded-xl bg-slate-100/90 dark:bg-black/25 border border-slate-200/90 dark:border-white/10">
-            <div className="flex items-center gap-1.5">
+          {/* Center: Live Telemetry (Total Moves + Penalty breakdown, Timer, Solved Games Count) */}
+          <div className="flex items-center gap-2 sm:gap-3.5 px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-black/25 border border-slate-200/90 dark:border-white/10">
+            <div
+              className="flex items-center gap-1.5"
+              title={
+                hintPenaltyMoves > 0
+                  ? `${rawMoveCount} Spielzüge + ${hintPenaltyMoves} Strafzüge durch ${hintsUsed} ${
+                      hintsUsed === 1 ? 'Hinweis' : 'Hinweise'
+                    }`
+                  : 'Anzahl deiner Spielzüge'
+              }
+            >
               <span className="text-xs text-slate-500 dark:text-slate-400">Züge:</span>
               <span className="text-sm font-mono font-semibold text-slate-900 dark:text-white">
                 {moveCount}
               </span>
+              {hintPenaltyMoves > 0 && (
+                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                  +{hintPenaltyMoves}
+                </span>
+              )}
             </div>
 
             <div className="h-4 w-px bg-slate-300 dark:bg-white/10" />
@@ -234,13 +270,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
 
-          {/* Right: Command Bar Actions (Undo, Hint, Restart, New Game, Theme) */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Right: Command Bar Actions (Undo, Hint with counter & cost, Check Solvability, Restart, New Game, Theme) */}
+          <div className="flex items-center gap-1.5">
             {canAutoComplete && onAutoComplete && (
               <button
                 type="button"
                 onClick={onAutoComplete}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition animate-pulse"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition animate-pulse"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Auto-Lösen</span>
@@ -252,40 +288,74 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onUndo}
               disabled={!canUndo}
               title="Letzten Zug rückgängig machen (Strg+Z)"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-white/10 shadow-sm transition"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-white/10 shadow-sm transition"
             >
               <Undo2 className="w-3.5 h-3.5 text-sky-500" />
-              <span>Rückgängig</span>
+              <span className="hidden sm:inline">Rückgängig</span>
             </button>
 
+            {/* Intelligent Hint Button with Counter (5/5) & Progressive Penalty (+2..+10) */}
             <button
               type="button"
               onClick={onHint}
-              title="Gültigen nächsten Zug anzeigen (Taste H)"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition"
+              disabled={isAnalyzingHint}
+              title={hintTooltip}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                hintsRemaining === 0
+                  ? 'bg-slate-100 dark:bg-white/5 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-white/10'
+                  : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-300 border-amber-500/35'
+              }`}
             >
-              <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-              <span>Hinweis</span>
+              {isAnalyzingHint ? (
+                <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin" />
+              ) : (
+                <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>
+                {isAnalyzingHint ? 'Analysiere…' : 'Hinweis'}
+              </span>
+              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                {hintsRemaining}/{maxHints}
+                {hintsRemaining > 0 ? ` · +${nextHintPenalty}` : ''}
+              </span>
+            </button>
+
+            {/* On-Demand Solvability Check Button (Taste P) */}
+            <button
+              type="button"
+              onClick={onCheckSolvability}
+              disabled={isCheckingSolvability}
+              title="Lösbarkeit prüfen — prüft mehrzügig ohne Zug-Spoiler und ohne Hinweis-Kosten (Taste P)"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30 transition"
+            >
+              {isCheckingSolvability ? (
+                <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
+              )}
+              <span className="hidden md:inline">
+                {isCheckingSolvability ? 'Prüfe…' : 'Lösbarkeit'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={onRestart}
               title="Aktuelles Spiel (#) neu starten"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-white/10 shadow-sm transition"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-white/10 shadow-sm transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Neustart</span>
+              <span className="hidden xl:inline">Neustart</span>
             </button>
 
             <button
               type="button"
               onClick={onNewRandomGame}
               title="Neues, noch ungelöstes Spiel starten"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition"
             >
               <Shuffle className="w-3.5 h-3.5" />
-              <span>Neues Spiel</span>
+              <span>Neu</span>
             </button>
 
             {onToggleAutoFoundation !== undefined &&
@@ -294,13 +364,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                   type="button"
                   onClick={onToggleAutoFoundation}
                   title="Sichere Karten automatisch auf die Ablagestapel legen"
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition hidden xl:flex items-center gap-1.5 ${
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition hidden 2xl:flex items-center gap-1 ${
                     autoFoundationEnabled
                       ? 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300'
                       : 'bg-slate-100 dark:bg-white/5 border-slate-300/70 dark:border-white/10 text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  <span>Auto-Ablage: {autoFoundationEnabled ? 'An' : 'Aus'}</span>
+                  <span>Auto: {autoFoundationEnabled ? 'An' : 'Aus'}</span>
                 </button>
               )}
 
@@ -325,7 +395,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>{gameTitle} — Spielnummer & Fortschritt</span>
             </h2>
             <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Dein aktuelles Spiel wird automatisch gespeichert. Bereits gelöste Spiele werden bei „Neues Spiel“ übersprungen, damit sich kein Spiel wiederholt.
+              Dein aktuelles Spiel wird automatisch gespeichert. Bereits gelöste Spiele werden bei „Neu“ übersprungen, damit sich kein Spiel wiederholt.
             </p>
 
             <form onSubmit={handleSeedSubmit} className="mt-4 space-y-4">

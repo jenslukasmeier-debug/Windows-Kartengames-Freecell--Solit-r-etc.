@@ -10,11 +10,16 @@ import {
   findBestKlondikeQuickMove,
   findNextAnyKlondikeFoundationMove,
   findNextSafeKlondikeAutoMove,
-  getAllKlondikeHints,
   isKlondikeAutoCompletable,
   validateKlondikeMove,
 } from './engine';
 import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
+import { analyzeKlondikeAsync } from '../../solvers/solverClient';
+import {
+  getNextHintPenalty,
+  MAX_HINTS_PER_GAME,
+  SolvabilityReport,
+} from '../../solvers/types';
 import {
   KlondikeDrawMode,
   KlondikeGameState,
@@ -35,10 +40,22 @@ export interface KlondikeStats {
 interface PersistedKlondikeSession {
   gameState: KlondikeGameState;
   elapsedSeconds: number;
+  hintsUsed?: number;
+  hintPenaltyMoves?: number;
 }
 
 const KLONDIKE_STATS_KEY = 'win11_klondike_stats_v1';
 const KLONDIKE_SESSION_KEY = 'win11_klondike_active_session_v1';
+
+function getKlondikeBoardSignature(state: KlondikeGameState): string {
+  const f = state.foundations.map((p) => p.length).join(',');
+  const s = state.stock.map((c) => c.id).join('.');
+  const w = state.waste.map((c) => c.id).join('.');
+  const t = state.tableaus
+    .map((col) => `${col.faceDown.length}:${col.faceUp.map((c) => c.id).join('.')}`)
+    .join('|');
+  return `${state.gameNumber}#${state.drawMode}#${f}#${s}#${w}#${t}`;
+}
 
 export function loadKlondikeStats(): KlondikeStats {
   try {
@@ -103,12 +120,20 @@ function loadSavedKlondikeSession(
               parsed.gameState.drawMode || fallbackDrawMode
             ),
             elapsedSeconds: 0,
+            hintsUsed: 0,
+            hintPenaltyMoves: 0,
           };
         }
         return {
           gameState: parsed.gameState,
           elapsedSeconds:
             typeof parsed.elapsedSeconds === 'number' ? parsed.elapsedSeconds : 0,
+          hintsUsed:
+            typeof parsed.hintsUsed === 'number' ? parsed.hintsUsed : 0,
+          hintPenaltyMoves:
+            typeof parsed.hintPenaltyMoves === 'number'
+              ? parsed.hintPenaltyMoves
+              : 0,
         };
       }
     }
@@ -119,6 +144,8 @@ function loadSavedKlondikeSession(
   return {
     gameState: createInitialKlondikeState(fallbackSeed, fallbackDrawMode),
     elapsedSeconds: 0,
+    hintsUsed: 0,
+    hintPenaltyMoves: 0,
   };
 }
 
@@ -138,7 +165,19 @@ export function useKlondike() {
   const [selectedLocation, setSelectedLocation] =
     useState<KlondikeLocation | null>(null);
   const [activeHint, setActiveHint] = useState<KlondikeHint | null>(null);
-  const [hintIndex, setHintIndex] = useState<number>(0);
+  const [hintsUsed, setHintsUsed] = useState<number>(
+    () => initialSessionRef.current!.hintsUsed ?? 0
+  );
+  const [hintPenaltyMoves, setHintPenaltyMoves] = useState<number>(
+    () => initialSessionRef.current!.hintPenaltyMoves ?? 0
+  );
+  const [hintNoticeMessage, setHintNoticeMessage] = useState<string | null>(null);
+  const [isAnalyzingHint, setIsAnalyzingHint] = useState<boolean>(false);
+  const [solvabilityReport, setSolvabilityReport] =
+    useState<SolvabilityReport | null>(null);
+  const [isCheckingSolvability, setIsCheckingSolvability] =
+    useState<boolean>(false);
+
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(
     () => initialSessionRef.current!.elapsedSeconds
   );
@@ -147,7 +186,17 @@ export function useKlondike() {
     useState<boolean>(true);
 
   const hintTimeoutRef = useRef<number | null>(null);
+  const noticeTimeoutRef = useRef<number | null>(null);
   const hasRecordedWinRef = useRef<boolean>(gameState.isWon);
+  const solverGenerationRef = useRef<number>(0);
+  const paidHintCacheRef = useRef<{
+    signature: string;
+    hint: KlondikeHint;
+  } | null>(null);
+
+  const totalMoveCount = gameState.moveCount + hintPenaltyMoves;
+  const hintsRemaining = Math.max(0, MAX_HINTS_PER_GAME - hintsUsed);
+  const nextHintPenalty = getNextHintPenalty(hintsUsed);
 
   const clearHint = useCallback(() => {
     if (hintTimeoutRef.current) {
@@ -157,11 +206,32 @@ export function useKlondike() {
     setActiveHint(null);
   }, []);
 
-  // Persist active Klondike session & lastGameNumber
+  const clearTransientFeedback = useCallback(() => {
+    solverGenerationRef.current++;
+    clearHint();
+    setIsAnalyzingHint(false);
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(null);
+    setHintNoticeMessage(null);
+  }, [clearHint]);
+
+  const showTemporaryNotice = useCallback((msg: string) => {
+    if (noticeTimeoutRef.current) {
+      window.clearTimeout(noticeTimeoutRef.current);
+    }
+    setHintNoticeMessage(msg);
+    noticeTimeoutRef.current = window.setTimeout(() => {
+      setHintNoticeMessage(null);
+    }, 3800);
+  }, []);
+
+  // Persist active Klondike session, hint economy & lastGameNumber
   useEffect(() => {
     const session: PersistedKlondikeSession = {
       gameState,
       elapsedSeconds,
+      hintsUsed,
+      hintPenaltyMoves,
     };
     setPersistedItem(KLONDIKE_SESSION_KEY, JSON.stringify(session));
 
@@ -180,7 +250,7 @@ export function useKlondike() {
       saveKlondikeStats(updated);
       return updated;
     });
-  }, [gameState, elapsedSeconds]);
+  }, [gameState, elapsedSeconds, hintsUsed, hintPenaltyMoves]);
 
   // Game Timer
   useEffect(() => {
@@ -194,11 +264,12 @@ export function useKlondike() {
     return () => window.clearInterval(interval);
   }, [gameState.moveCount, gameState.isWon]);
 
-  // Persist solved game numbers on win
+  // Persist solved game numbers on win using totalMoveCount
   useEffect(() => {
     if (gameState.isWon && !hasRecordedWinRef.current) {
       hasRecordedWinRef.current = true;
       setIsAutoCompleting(false);
+      setSolvabilityReport(null);
       setStats((prev) => {
         const solvedSet = new Set(prev.solvedGameNumbers);
         solvedSet.add(gameState.gameNumber);
@@ -210,8 +281,8 @@ export function useKlondike() {
           currentStreak: prev.currentStreak + 1,
           bestMoveCount:
             prev.bestMoveCount === null
-              ? gameState.moveCount
-              : Math.min(prev.bestMoveCount, gameState.moveCount),
+              ? totalMoveCount
+              : Math.min(prev.bestMoveCount, totalMoveCount),
           solvedGameNumbers,
           lastGameNumber: gameState.gameNumber,
           preferredDrawMode: gameState.drawMode,
@@ -220,7 +291,7 @@ export function useKlondike() {
         return updated;
       });
     }
-  }, [gameState.isWon, gameState.moveCount, gameState.gameNumber, gameState.drawMode]);
+  }, [gameState.isWon, totalMoveCount, gameState.gameNumber, gameState.drawMode]);
 
   // Safe auto-foundation promotion
   useEffect(() => {
@@ -268,15 +339,17 @@ export function useKlondike() {
 
   const startGameByNumber = useCallback(
     (gameNumber: number, drawMode: KlondikeDrawMode = gameState.drawMode) => {
-      clearHint();
+      clearTransientFeedback();
+      paidHintCacheRef.current = null;
       setSelectedLocation(null);
       setIsAutoCompleting(false);
       setElapsedSeconds(0);
-      setHintIndex(0);
+      setHintsUsed(0);
+      setHintPenaltyMoves(0);
       hasRecordedWinRef.current = false;
       setGameState(createInitialKlondikeState(gameNumber, drawMode));
     },
-    [clearHint, gameState.drawMode]
+    [clearTransientFeedback, gameState.drawMode]
   );
 
   const startNewRandomGame = useCallback(() => {
@@ -317,14 +390,16 @@ export function useKlondike() {
   }, [gameState.gameNumber, gameState.drawMode, startGameByNumber]);
 
   const handleStockClick = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
-    setHintIndex(0);
     setGameState((prev) => drawOrRecycleStock(prev));
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
+  /**
+   * Undoes the last move (hints used & hint penalty moves are NOT refunded!)
+   */
   const undoMove = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
     setIsAutoCompleting(false);
 
@@ -345,20 +420,19 @@ export function useKlondike() {
         isWon: false,
       };
     });
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
   const attemptMove = useCallback(
     (from: KlondikeLocation, to: KlondikeLocation): boolean => {
       const validMove = validateKlondikeMove(gameState, from, to);
       if (!validMove) return false;
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
-      setHintIndex(0);
       setGameState((prev) => executeKlondikeMove(prev, validMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
   const attemptQuickMove = useCallback(
@@ -366,34 +440,97 @@ export function useKlondike() {
       const bestMove = findBestKlondikeQuickMove(gameState, from);
       if (!bestMove) return false;
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
-      setHintIndex(0);
       setGameState((prev) => executeKlondikeMove(prev, bestMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
-  const requestHint = useCallback(() => {
+  /**
+   * Fair Multi-Step Hint via Web Worker Solver (max 5 hints, progressive +2/+4/+6/+8/+10 penalty)
+   */
+  const requestHint = useCallback(async () => {
+    if (gameState.isWon || isAnalyzingHint) return;
+
+    const sig = getKlondikeBoardSignature(gameState);
+    if (paidHintCacheRef.current && paidHintCacheRef.current.signature === sig) {
+      clearHint();
+      setActiveHint(paidHintCacheRef.current.hint);
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 5000);
+      return;
+    }
+
+    if (hintsUsed >= MAX_HINTS_PER_GAME) {
+      showTemporaryNotice(
+        `Hinweis-Limit erreicht: Alle ${MAX_HINTS_PER_GAME} Hinweise für dieses Spiel wurden bereits genutzt.`
+      );
+      return;
+    }
+
     clearHint();
-    const allHints = getAllKlondikeHints(gameState);
-    if (allHints.length === 0) return;
+    setHintNoticeMessage(null);
+    setIsAnalyzingHint(true);
+    const generation = ++solverGenerationRef.current;
 
-    const chosen = allHints[hintIndex % allHints.length];
-    setHintIndex((prev) => (prev + 1) % allHints.length);
-    setActiveHint(chosen);
+    const result = await analyzeKlondikeAsync(gameState, 'hint');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
 
-    hintTimeoutRef.current = window.setTimeout(() => {
-      setActiveHint(null);
-    }, 3800);
-  }, [gameState, hintIndex, clearHint]);
+    setIsAnalyzingHint(false);
+
+    if (result.bestHint) {
+      const penalty = getNextHintPenalty(hintsUsed);
+      setHintsUsed((prev) => prev + 1);
+      setHintPenaltyMoves((prev) => prev + penalty);
+
+      const enrichedHint: KlondikeHint = {
+        ...result.bestHint,
+        reasonDe: `${result.bestHint.reasonDe} (+${penalty} Strafzüge)`,
+      };
+      paidHintCacheRef.current = { signature: sig, hint: enrichedHint };
+      setActiveHint(enrichedHint);
+
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 6000);
+    } else {
+      setSolvabilityReport(result.report);
+    }
+  }, [gameState, isAnalyzingHint, hintsUsed, clearHint, showTemporaryNotice]);
+
+  /**
+   * On-Demand Solvability / Deadlock Check (Fair, no hint cost, no move spoilers)
+   */
+  const checkSolvability = useCallback(async () => {
+    if (gameState.isWon || isCheckingSolvability) return;
+
+    setHintNoticeMessage(null);
+    setIsCheckingSolvability(true);
+    const generation = ++solverGenerationRef.current;
+
+    const result = await analyzeKlondikeAsync(gameState, 'check');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
+
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(result.report);
+  }, [gameState, isCheckingSolvability]);
+
+  const dismissSolvabilityReport = useCallback(() => {
+    setSolvabilityReport(null);
+  }, []);
 
   const triggerAutoComplete = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
     setIsAutoCompleting(true);
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
   const canAutoComplete = isKlondikeAutoCompletable(gameState);
   const isCurrentGameAlreadySolved = stats.solvedGameNumbers.includes(
@@ -402,6 +539,16 @@ export function useKlondike() {
 
   return {
     gameState,
+    totalMoveCount,
+    hintsUsed,
+    hintsRemaining,
+    maxHints: MAX_HINTS_PER_GAME,
+    hintPenaltyMoves,
+    nextHintPenalty,
+    hintNoticeMessage,
+    isAnalyzingHint,
+    solvabilityReport,
+    isCheckingSolvability,
     selectedLocation,
     setSelectedLocation,
     activeHint,
@@ -421,7 +568,8 @@ export function useKlondike() {
     attemptMove,
     attemptQuickMove,
     requestHint,
+    checkSolvability,
+    dismissSolvabilityReport,
     triggerAutoComplete,
   };
 }
-

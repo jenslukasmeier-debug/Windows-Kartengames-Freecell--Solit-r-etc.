@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { AlertTriangle, CheckCircle2, Lightbulb, RotateCcw, Shuffle, Undo2 } from 'lucide-react';
+import { CheckCircle2, Lightbulb, RotateCcw, Shuffle } from 'lucide-react';
+import { SolvabilityBanner } from '../../../components/SolvabilityBanner';
+import { SolvabilityReport } from '../../../solvers/types';
 import { getFoundationIndexForSuit } from '../deck';
 import { getMaxMovableCards, getMovableCardsFromLocation, validateMove } from '../engine';
 import {
@@ -15,6 +17,11 @@ import { CardView, SuitSvgIcon } from './CardView';
 
 interface FreeCellBoardProps {
   gameState: FreeCellGameState;
+  totalMoveCount: number;
+  hintsUsed: number;
+  hintPenaltyMoves: number;
+  solvabilityReport: SolvabilityReport | null;
+  hintNoticeMessage: string | null;
   selectedLocation: CardLocation | null;
   activeHint: HintSuggestion | null;
   onSelectLocation: (loc: CardLocation | null) => void;
@@ -23,6 +30,7 @@ interface FreeCellBoardProps {
   onUndo: () => void;
   onRestart: () => void;
   onNewGame: () => void;
+  onDismissSolvabilityReport: () => void;
 }
 
 interface DragState {
@@ -37,6 +45,11 @@ interface DragState {
 
 export const FreeCellBoard: React.FC<FreeCellBoardProps> = ({
   gameState,
+  totalMoveCount,
+  hintsUsed,
+  hintPenaltyMoves,
+  solvabilityReport,
+  hintNoticeMessage,
   selectedLocation,
   activeHint,
   onSelectLocation,
@@ -45,6 +58,7 @@ export const FreeCellBoard: React.FC<FreeCellBoardProps> = ({
   onUndo,
   onRestart,
   onNewGame,
+  onDismissSolvabilityReport,
 }) => {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [hoveredDropTarget, setHoveredDropTarget] = useState<CardLocation | null>(null);
@@ -403,42 +417,16 @@ export const FreeCellBoard: React.FC<FreeCellBoardProps> = ({
           </div>
         )}
 
-        {/* Phase 3: Automatic Deadlock Warning Banner (Sackgassen-Erkennung) */}
-        {gameState.isDeadlock && !gameState.isWon && (
-          <div className="rounded-2xl bg-rose-500/15 dark:bg-rose-950/60 border border-rose-500/40 p-4 flex flex-wrap items-center justify-between gap-4 shadow-lg backdrop-blur-md">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-rose-900 dark:text-rose-200">
-                  Sackgasse erkannt — Keine gültigen Spielzüge mehr möglich!
-                </h3>
-                <p className="text-xs text-rose-700 dark:text-rose-300/90">
-                  Alle Free Cells und Spalten sind blockiert. Nutze „Rückgängig“, um deine letzten Züge zu korrigieren, oder starte das Spiel neu.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onUndo}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-white/10 hover:bg-slate-100 text-slate-900 dark:text-white border border-slate-300 dark:border-white/15 shadow-sm"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                <span>Zug rückgängig</span>
-              </button>
-              <button
-                type="button"
-                onClick={onRestart}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-sm"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Spiel neu starten</span>
-              </button>
-            </div>
-          </div>
+        {/* On-Demand Solvability / Deadlock / Hint-Limit Feedback Banner */}
+        {!gameState.isWon && (
+          <SolvabilityBanner
+            report={solvabilityReport}
+            noticeMessage={hintNoticeMessage}
+            canUndo={gameState.history.length > 0}
+            onUndo={onUndo}
+            onRestart={onRestart}
+            onDismiss={onDismissSolvabilityReport}
+          />
         )}
 
         {/* 8 Tableau Columns */}
@@ -589,14 +577,32 @@ export const FreeCellBoard: React.FC<FreeCellBoardProps> = ({
               Du hast Microsoft FreeCell Deal <strong>#{gameState.gameNumber}</strong> erfolgreich gelöst!
             </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
+            <div className="mt-5 grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10">
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  Benötigte Züge
+                  Gesamtzüge
                 </span>
                 <span className="text-lg font-mono font-bold text-slate-900 dark:text-white">
-                  {gameState.moveCount}
+                  {totalMoveCount}
                 </span>
+                {hintPenaltyMoves > 0 && (
+                  <span className="block text-[10px] text-amber-600 dark:text-amber-400">
+                    inkl. +{hintPenaltyMoves} Strafe
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Hinweise
+                </span>
+                <span className="text-lg font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {hintsUsed}
+                </span>
+                {hintsUsed === 0 && (
+                  <span className="block text-[10px] text-emerald-600 dark:text-emerald-400">
+                    Ohne Hilfe ★
+                  </span>
+                )}
               </div>
               <div>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400">

@@ -41,7 +41,7 @@ export const App: React.FC = () => {
     setPersistedItem(THEME_STORAGE_KEY, String(darkMode));
   }, [darkMode]);
 
-  // Global Keyboard Shortcuts (Ctrl+Z = Undo, H = Hint, R = Restart)
+  // Global Keyboard Shortcuts (Ctrl+Z = Undo, H = Hint, P = Check Solvability, R = Restart)
   useEffect(() => {
     if (currentScreen === 'home') return;
 
@@ -63,9 +63,12 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         activeController.undoMove();
-      } else if (e.key.toLowerCase() === 'h') {
+      } else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         activeController.requestHint();
+      } else if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        activeController.checkSolvability();
       } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         activeController.restartCurrentGame();
@@ -98,7 +101,15 @@ export const App: React.FC = () => {
             gameSubtitle="Offizieller Microsoft-Deal-Generator"
             accentSymbol="♠"
             gameNumber={freeCell.gameState.gameNumber}
-            moveCount={freeCell.gameState.moveCount}
+            moveCount={freeCell.totalMoveCount}
+            rawMoveCount={freeCell.gameState.moveCount}
+            hintPenaltyMoves={freeCell.hintPenaltyMoves}
+            hintsUsed={freeCell.hintsUsed}
+            hintsRemaining={freeCell.hintsRemaining}
+            maxHints={freeCell.maxHints}
+            nextHintPenalty={freeCell.nextHintPenalty}
+            isAnalyzingHint={freeCell.isAnalyzingHint}
+            isCheckingSolvability={freeCell.isCheckingSolvability}
             elapsedSeconds={freeCell.elapsedSeconds}
             canUndo={freeCell.gameState.history.length > 0}
             canAutoComplete={freeCell.canAutoComplete}
@@ -109,6 +120,7 @@ export const App: React.FC = () => {
             onNavigateHome={() => setCurrentScreen('home')}
             onUndo={freeCell.undoMove}
             onHint={freeCell.requestHint}
+            onCheckSolvability={freeCell.checkSolvability}
             onRestart={freeCell.restartCurrentGame}
             onNewRandomGame={freeCell.startNewRandomGame}
             onNextSequentialGame={freeCell.startNextSequentialGame}
@@ -122,6 +134,11 @@ export const App: React.FC = () => {
 
           <FreeCellBoard
             gameState={freeCell.gameState}
+            totalMoveCount={freeCell.totalMoveCount}
+            hintsUsed={freeCell.hintsUsed}
+            hintPenaltyMoves={freeCell.hintPenaltyMoves}
+            solvabilityReport={freeCell.solvabilityReport}
+            hintNoticeMessage={freeCell.hintNoticeMessage}
             selectedLocation={freeCell.selectedLocation}
             activeHint={freeCell.activeHint}
             onSelectLocation={freeCell.setSelectedLocation}
@@ -130,6 +147,7 @@ export const App: React.FC = () => {
             onUndo={freeCell.undoMove}
             onRestart={freeCell.restartCurrentGame}
             onNewGame={freeCell.startNewRandomGame}
+            onDismissSolvabilityReport={freeCell.dismissSolvabilityReport}
           />
         </>
       )}
@@ -142,7 +160,15 @@ export const App: React.FC = () => {
             gameSubtitle="7 Spalten · Nachziehstapel"
             accentSymbol="♥"
             gameNumber={klondike.gameState.gameNumber}
-            moveCount={klondike.gameState.moveCount}
+            moveCount={klondike.totalMoveCount}
+            rawMoveCount={klondike.gameState.moveCount}
+            hintPenaltyMoves={klondike.hintPenaltyMoves}
+            hintsUsed={klondike.hintsUsed}
+            hintsRemaining={klondike.hintsRemaining}
+            maxHints={klondike.maxHints}
+            nextHintPenalty={klondike.nextHintPenalty}
+            isAnalyzingHint={klondike.isAnalyzingHint}
+            isCheckingSolvability={klondike.isCheckingSolvability}
             elapsedSeconds={klondike.elapsedSeconds}
             canUndo={klondike.gameState.history.length > 0}
             canAutoComplete={klondike.canAutoComplete}
@@ -155,6 +181,7 @@ export const App: React.FC = () => {
             onNavigateHome={() => setCurrentScreen('home')}
             onUndo={klondike.undoMove}
             onHint={klondike.requestHint}
+            onCheckSolvability={klondike.checkSolvability}
             onRestart={klondike.restartCurrentGame}
             onNewRandomGame={klondike.startNewRandomGame}
             onNextSequentialGame={klondike.startNextSequentialGame}
@@ -170,14 +197,21 @@ export const App: React.FC = () => {
 
           <KlondikeBoard
             gameState={klondike.gameState}
+            totalMoveCount={klondike.totalMoveCount}
+            hintsUsed={klondike.hintsUsed}
+            hintPenaltyMoves={klondike.hintPenaltyMoves}
+            solvabilityReport={klondike.solvabilityReport}
+            hintNoticeMessage={klondike.hintNoticeMessage}
             selectedLocation={klondike.selectedLocation}
             activeHint={klondike.activeHint}
             onSelectLocation={klondike.setSelectedLocation}
             onStockClick={klondike.handleStockClick}
             onAttemptMove={klondike.attemptMove}
             onQuickMove={klondike.attemptQuickMove}
+            onUndo={klondike.undoMove}
             onRestart={klondike.restartCurrentGame}
             onNewGame={klondike.startNewRandomGame}
+            onDismissSolvabilityReport={klondike.dismissSolvabilityReport}
           />
         </>
       )}
@@ -190,7 +224,15 @@ export const App: React.FC = () => {
             gameSubtitle="10 Spalten · 104 Karten"
             accentSymbol="♣"
             gameNumber={spider.gameState.gameNumber}
-            moveCount={spider.gameState.moveCount}
+            moveCount={spider.totalMoveCount}
+            rawMoveCount={spider.gameState.moveCount}
+            hintPenaltyMoves={spider.hintPenaltyMoves}
+            hintsUsed={spider.hintsUsed}
+            hintsRemaining={spider.hintsRemaining}
+            maxHints={spider.maxHints}
+            nextHintPenalty={spider.nextHintPenalty}
+            isAnalyzingHint={spider.isAnalyzingHint}
+            isCheckingSolvability={spider.isCheckingSolvability}
             elapsedSeconds={spider.elapsedSeconds}
             canUndo={spider.gameState.history.length > 0}
             isCurrentGameAlreadySolved={spider.isCurrentGameAlreadySolved}
@@ -201,6 +243,7 @@ export const App: React.FC = () => {
             onNavigateHome={() => setCurrentScreen('home')}
             onUndo={spider.undoMove}
             onHint={spider.requestHint}
+            onCheckSolvability={spider.checkSolvability}
             onRestart={spider.restartCurrentGame}
             onNewRandomGame={spider.startNewRandomGame}
             onNextSequentialGame={spider.startNextSequentialGame}
@@ -212,6 +255,11 @@ export const App: React.FC = () => {
 
           <SpiderBoard
             gameState={spider.gameState}
+            totalMoveCount={spider.totalMoveCount}
+            hintsUsed={spider.hintsUsed}
+            hintPenaltyMoves={spider.hintPenaltyMoves}
+            solvabilityReport={spider.solvabilityReport}
+            hintNoticeMessage={spider.hintNoticeMessage}
             selectedLocation={spider.selectedLocation}
             activeHint={spider.activeHint}
             stockWarningMessage={spider.stockWarningMessage}
@@ -219,8 +267,10 @@ export const App: React.FC = () => {
             onDealStockRow={spider.handleDealStockRow}
             onAttemptMove={spider.attemptMove}
             onQuickMove={spider.attemptQuickMove}
+            onUndo={spider.undoMove}
             onRestart={spider.restartCurrentGame}
             onNewGame={spider.startNewRandomGame}
+            onDismissSolvabilityReport={spider.dismissSolvabilityReport}
           />
         </>
       )}
@@ -238,7 +288,7 @@ export const App: React.FC = () => {
           </span>
           {currentScreen !== 'home' && (
             <span className="hidden md:inline text-slate-400 dark:text-slate-500">
-              Shortcuts: [Strg+Z] Rückgängig · [H] Hinweis · [R] Neustart
+              Shortcuts: [Strg+Z] Rückgängig · [H] Hinweis · [P] Lösbarkeit prüfen · [R] Neustart
             </span>
           )}
         </div>

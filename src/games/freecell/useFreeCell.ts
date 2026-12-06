@@ -9,12 +9,17 @@ import {
   findBestQuickMoveFrom,
   findNextAnyFoundationMove,
   findNextSafeAutoFoundationMove,
-  getAllRankedHints,
   hasAnyValidMove,
   isTriviallyAutoCompletable,
   validateMove,
 } from './engine';
 import { getPersistedItem, setPersistedItem } from '../../utils/persistentStorage';
+import { analyzeFreeCellAsync } from '../../solvers/solverClient';
+import {
+  getNextHintPenalty,
+  MAX_HINTS_PER_GAME,
+  SolvabilityReport,
+} from '../../solvers/types';
 import { CardLocation, FreeCellGameState, HintSuggestion } from './types';
 
 export interface FreeCellStats {
@@ -29,11 +34,20 @@ export interface FreeCellStats {
 interface PersistedSession {
   gameState: FreeCellGameState;
   elapsedSeconds: number;
+  hintsUsed?: number;
+  hintPenaltyMoves?: number;
 }
 
 const STATS_STORAGE_KEY = 'win11_freecell_stats_v2';
 const LEGACY_STATS_KEY_V1 = 'win11_freecell_stats_v1';
 const SESSION_STORAGE_KEY = 'win11_freecell_active_session_v1';
+
+function getBoardSignature(state: FreeCellGameState): string {
+  const f = state.foundations.map((p) => p.length).join(',');
+  const fc = state.freeCells.map((c) => (c ? c.id : '_')).join(',');
+  const t = state.tableaus.map((col) => col.map((c) => c.id).join('.')).join('|');
+  return `${state.gameNumber}#${f}#${fc}#${t}`;
+}
 
 function loadStats(): FreeCellStats {
   try {
@@ -82,7 +96,6 @@ function loadSavedSession(fallbackSeed: number): PersistedSession {
         Array.isArray(parsed.gameState.tableaus) &&
         parsed.gameState.tableaus.length === 8
       ) {
-        // If the saved game was already finished (won), start the next unsolved game automatically
         if (parsed.gameState.isWon) {
           const stats = loadStats();
           const solvedSet = new Set(stats.solvedGameNumbers);
@@ -93,12 +106,20 @@ function loadSavedSession(fallbackSeed: number): PersistedSession {
           return {
             gameState: createInitialGameState(nextSeed),
             elapsedSeconds: 0,
+            hintsUsed: 0,
+            hintPenaltyMoves: 0,
           };
         }
         return {
           gameState: parsed.gameState,
           elapsedSeconds:
             typeof parsed.elapsedSeconds === 'number' ? parsed.elapsedSeconds : 0,
+          hintsUsed:
+            typeof parsed.hintsUsed === 'number' ? parsed.hintsUsed : 0,
+          hintPenaltyMoves:
+            typeof parsed.hintPenaltyMoves === 'number'
+              ? parsed.hintPenaltyMoves
+              : 0,
         };
       }
     }
@@ -109,6 +130,8 @@ function loadSavedSession(fallbackSeed: number): PersistedSession {
   return {
     gameState: createInitialGameState(fallbackSeed),
     elapsedSeconds: 0,
+    hintsUsed: 0,
+    hintPenaltyMoves: 0,
   };
 }
 
@@ -124,7 +147,19 @@ export function useFreeCell() {
   );
   const [selectedLocation, setSelectedLocation] = useState<CardLocation | null>(null);
   const [activeHint, setActiveHint] = useState<HintSuggestion | null>(null);
-  const [hintIndex, setHintIndex] = useState<number>(0);
+  const [hintsUsed, setHintsUsed] = useState<number>(
+    () => initialSessionRef.current!.hintsUsed ?? 0
+  );
+  const [hintPenaltyMoves, setHintPenaltyMoves] = useState<number>(
+    () => initialSessionRef.current!.hintPenaltyMoves ?? 0
+  );
+  const [hintNoticeMessage, setHintNoticeMessage] = useState<string | null>(null);
+  const [isAnalyzingHint, setIsAnalyzingHint] = useState<boolean>(false);
+  const [solvabilityReport, setSolvabilityReport] =
+    useState<SolvabilityReport | null>(null);
+  const [isCheckingSolvability, setIsCheckingSolvability] =
+    useState<boolean>(false);
+
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(
     () => initialSessionRef.current!.elapsedSeconds
   );
@@ -132,9 +167,18 @@ export function useFreeCell() {
   const [autoFoundationEnabled, setAutoFoundationEnabled] = useState<boolean>(true);
 
   const hintTimeoutRef = useRef<number | null>(null);
+  const noticeTimeoutRef = useRef<number | null>(null);
   const hasRecordedWinRef = useRef<boolean>(gameState.isWon);
+  const solverGenerationRef = useRef<number>(0);
+  const paidHintCacheRef = useRef<{
+    signature: string;
+    hint: HintSuggestion;
+  } | null>(null);
 
-  // Clear temporary hint highlight
+  const totalMoveCount = gameState.moveCount + hintPenaltyMoves;
+  const hintsRemaining = Math.max(0, MAX_HINTS_PER_GAME - hintsUsed);
+  const nextHintPenalty = getNextHintPenalty(hintsUsed);
+
   const clearHint = useCallback(() => {
     if (hintTimeoutRef.current) {
       window.clearTimeout(hintTimeoutRef.current);
@@ -143,11 +187,32 @@ export function useFreeCell() {
     setActiveHint(null);
   }, []);
 
-  // Persist current active game session & lastGameNumber automatically
+  const clearTransientFeedback = useCallback(() => {
+    solverGenerationRef.current++;
+    clearHint();
+    setIsAnalyzingHint(false);
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(null);
+    setHintNoticeMessage(null);
+  }, [clearHint]);
+
+  const showTemporaryNotice = useCallback((msg: string) => {
+    if (noticeTimeoutRef.current) {
+      window.clearTimeout(noticeTimeoutRef.current);
+    }
+    setHintNoticeMessage(msg);
+    noticeTimeoutRef.current = window.setTimeout(() => {
+      setHintNoticeMessage(null);
+    }, 3800);
+  }, []);
+
+  // Persist current active game session, hint economy & lastGameNumber automatically
   useEffect(() => {
     const session: PersistedSession = {
       gameState,
       elapsedSeconds,
+      hintsUsed,
+      hintPenaltyMoves,
     };
     setPersistedItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 
@@ -157,11 +222,11 @@ export function useFreeCell() {
       saveStatsToStorage(updated);
       return updated;
     });
-  }, [gameState, elapsedSeconds]);
+  }, [gameState, elapsedSeconds, hintsUsed, hintPenaltyMoves]);
 
-  // Game Timer: starts after first move and stops when won or deadlocked
+  // Game Timer: starts after first move and stops when won
   useEffect(() => {
-    if (gameState.moveCount === 0 || gameState.isWon || gameState.isDeadlock) {
+    if (gameState.moveCount === 0 || gameState.isWon) {
       return;
     }
     const interval = window.setInterval(() => {
@@ -169,13 +234,14 @@ export function useFreeCell() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [gameState.moveCount, gameState.isWon, gameState.isDeadlock]);
+  }, [gameState.moveCount, gameState.isWon]);
 
-  // Persist win statistics and add gameNumber to solvedGameNumbers
+  // Persist win statistics using totalMoveCount (including hint penalties)
   useEffect(() => {
     if (gameState.isWon && !hasRecordedWinRef.current) {
       hasRecordedWinRef.current = true;
       setIsAutoCompleting(false);
+      setSolvabilityReport(null);
       setStats((prev) => {
         const solvedSet = new Set(prev.solvedGameNumbers);
         solvedSet.add(gameState.gameNumber);
@@ -187,8 +253,8 @@ export function useFreeCell() {
           currentStreak: prev.currentStreak + 1,
           bestMoveCount:
             prev.bestMoveCount === null
-              ? gameState.moveCount
-              : Math.min(prev.bestMoveCount, gameState.moveCount),
+              ? totalMoveCount
+              : Math.min(prev.bestMoveCount, totalMoveCount),
           solvedGameNumbers,
           lastGameNumber: gameState.gameNumber,
         };
@@ -196,7 +262,7 @@ export function useFreeCell() {
         return updated;
       });
     }
-  }, [gameState.isWon, gameState.moveCount, gameState.gameNumber]);
+  }, [gameState.isWon, totalMoveCount, gameState.gameNumber]);
 
   // Safe automatic foundation promotion (Aces, 2s, and safe higher cards)
   useEffect(() => {
@@ -242,34 +308,27 @@ export function useFreeCell() {
     return () => window.clearTimeout(timer);
   }, [isAutoCompleting, gameState]);
 
-  /**
-   * Starts a specific game by Game-ID (Seed)
-   */
   const startGameByNumber = useCallback(
     (gameNumber: number) => {
-      clearHint();
+      clearTransientFeedback();
+      paidHintCacheRef.current = null;
       setSelectedLocation(null);
       setIsAutoCompleting(false);
       setElapsedSeconds(0);
-      setHintIndex(0);
+      setHintsUsed(0);
+      setHintPenaltyMoves(0);
       hasRecordedWinRef.current = false;
       setGameState(createInitialGameState(gameNumber));
     },
-    [clearHint]
+    [clearTransientFeedback]
   );
 
-  /**
-   * Starts a new random solvable deal that has NOT been solved yet
-   */
   const startNewRandomGame = useCallback(() => {
     const solvedSet = new Set(stats.solvedGameNumbers);
     const nextSeed = getRandomSolvableGameNumber(gameState.gameNumber, solvedSet);
     startGameByNumber(nextSeed);
   }, [gameState.gameNumber, stats.solvedGameNumbers, startGameByNumber]);
 
-  /**
-   * Starts the next sequential unsolved game (e.g., #1 -> #2 -> #3)
-   */
   const startNextSequentialGame = useCallback(() => {
     const solvedSet = new Set(stats.solvedGameNumbers);
     const nextSeed = getNextSequentialUnsolvedGameNumber(
@@ -279,18 +338,16 @@ export function useFreeCell() {
     startGameByNumber(nextSeed);
   }, [gameState.gameNumber, stats.solvedGameNumbers, startGameByNumber]);
 
-  /**
-   * Restarts the current game seed from the beginning
-   */
   const restartCurrentGame = useCallback(() => {
     startGameByNumber(gameState.gameNumber);
   }, [gameState.gameNumber, startGameByNumber]);
 
   /**
-   * Undoes the last move
+   * Undoes the last move.
+   * Fair play rule: Used hints & accumulated hint penalty moves are NOT refunded by Undo!
    */
   const undoMove = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
     setIsAutoCompleting(false);
 
@@ -312,11 +369,8 @@ export function useFreeCell() {
       restored.isDeadlock = !hasAnyValidMove(restored);
       return restored;
     });
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
-  /**
-   * Attempts to execute a move from `from` to `to`
-   */
   const attemptMove = useCallback(
     (from: CardLocation, to: CardLocation): boolean => {
       const validMove = validateMove(gameState, from, to);
@@ -324,59 +378,116 @@ export function useFreeCell() {
         return false;
       }
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
-      setHintIndex(0);
       setGameState((prev) => executeMove(prev, validMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
-  /**
-   * Double-click / Right-click smart move
-   */
   const attemptQuickMove = useCallback(
     (from: CardLocation): boolean => {
       const bestMove = findBestQuickMoveFrom(gameState, from);
       if (!bestMove) return false;
 
-      clearHint();
+      clearTransientFeedback();
       setSelectedLocation(null);
-      setHintIndex(0);
       setGameState((prev) => executeMove(prev, bestMove));
       return true;
     },
-    [gameState, clearHint]
+    [gameState, clearTransientFeedback]
   );
 
   /**
-   * Triggers the Hint System (cycles through ranked legal moves and highlights source + target)
+   * Intelligent Multi-Step Hint via Web Worker Solver:
+   * - Limited to 5 hints per game with progressive penalty (+2, +4, +6, +8, +10 moves)
+   * - Re-clicking on the exact same board state re-displays the already paid hint for free
+   * - If the board is unsolvable/deadlocked, shows the diagnosis WITHOUT charging a hint!
    */
-  const requestHint = useCallback(() => {
-    clearHint();
-    const allHints = getAllRankedHints(gameState);
-    if (allHints.length === 0) {
+  const requestHint = useCallback(async () => {
+    if (gameState.isWon || isAnalyzingHint) return;
+
+    const sig = getBoardSignature(gameState);
+
+    // If the player already paid for a hint on this exact board state, re-highlight it for free
+    if (paidHintCacheRef.current && paidHintCacheRef.current.signature === sig) {
+      clearHint();
+      setActiveHint(paidHintCacheRef.current.hint);
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 5000);
       return;
     }
 
-    const chosenHint = allHints[hintIndex % allHints.length];
-    setHintIndex((prev) => (prev + 1) % allHints.length);
-    setActiveHint(chosenHint);
+    if (hintsUsed >= MAX_HINTS_PER_GAME) {
+      showTemporaryNotice(
+        `Hinweis-Limit erreicht: Alle ${MAX_HINTS_PER_GAME} Hinweise für dieses Spiel wurden bereits genutzt.`
+      );
+      return;
+    }
 
-    hintTimeoutRef.current = window.setTimeout(() => {
-      setActiveHint(null);
-    }, 3800);
-  }, [gameState, hintIndex, clearHint]);
+    clearHint();
+    setHintNoticeMessage(null);
+    setIsAnalyzingHint(true);
+    const generation = ++solverGenerationRef.current;
+
+    const result = await analyzeFreeCellAsync(gameState, 'hint');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
+
+    setIsAnalyzingHint(false);
+
+    if (result.bestHint) {
+      const penalty = getNextHintPenalty(hintsUsed);
+      setHintsUsed((prev) => prev + 1);
+      setHintPenaltyMoves((prev) => prev + penalty);
+
+      const enrichedHint: HintSuggestion = {
+        ...result.bestHint,
+        reasonDe: `${result.bestHint.reasonDe} (+${penalty} Strafzüge)`,
+      };
+      paidHintCacheRef.current = { signature: sig, hint: enrichedHint };
+      setActiveHint(enrichedHint);
+
+      hintTimeoutRef.current = window.setTimeout(() => {
+        setActiveHint(null);
+      }, 6000);
+    } else {
+      // Board is genuinely deadlocked/unsolvable — inform player without charging a hint!
+      setSolvabilityReport(result.report);
+    }
+  }, [gameState, isAnalyzingHint, hintsUsed, clearHint, showTemporaryNotice]);
 
   /**
-   * Triggers full Auto-Complete cascade when the board is trivially solvable
+   * On-Demand Solvability Check (does NOT reveal a move and does NOT cost a hint!)
    */
+  const checkSolvability = useCallback(async () => {
+    if (gameState.isWon || isCheckingSolvability) return;
+
+    setHintNoticeMessage(null);
+    setIsCheckingSolvability(true);
+    const generation = ++solverGenerationRef.current;
+
+    const result = await analyzeFreeCellAsync(gameState, 'check');
+    if (solverGenerationRef.current !== generation) {
+      return;
+    }
+
+    setIsCheckingSolvability(false);
+    setSolvabilityReport(result.report);
+  }, [gameState, isCheckingSolvability]);
+
+  const dismissSolvabilityReport = useCallback(() => {
+    setSolvabilityReport(null);
+  }, []);
+
   const triggerAutoComplete = useCallback(() => {
-    clearHint();
+    clearTransientFeedback();
     setSelectedLocation(null);
     setIsAutoCompleting(true);
-  }, [clearHint]);
+  }, [clearTransientFeedback]);
 
   const canAutoComplete = isTriviallyAutoCompletable(gameState);
   const isCurrentGameAlreadySolved = stats.solvedGameNumbers.includes(
@@ -385,6 +496,16 @@ export function useFreeCell() {
 
   return {
     gameState,
+    totalMoveCount,
+    hintsUsed,
+    hintsRemaining,
+    maxHints: MAX_HINTS_PER_GAME,
+    hintPenaltyMoves,
+    nextHintPenalty,
+    hintNoticeMessage,
+    isAnalyzingHint,
+    solvabilityReport,
+    isCheckingSolvability,
     selectedLocation,
     setSelectedLocation,
     activeHint,
@@ -404,6 +525,8 @@ export function useFreeCell() {
     attemptMove,
     attemptQuickMove,
     requestHint,
+    checkSolvability,
+    dismissSolvabilityReport,
     triggerAutoComplete,
   };
 }
