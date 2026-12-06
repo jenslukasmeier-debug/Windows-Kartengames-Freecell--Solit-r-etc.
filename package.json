@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Windows 11 Kartenspiel-Suite — FreeCell, Klondike Solitär & Spider Solitär",
   "author": "Jens Lukas Meier",
+  "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
